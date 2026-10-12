@@ -11,12 +11,14 @@
  *    the branded admin + customer emails, and the CRM lead intake.
  *  - Any error during boot restores the original form (fail-open).
  *
- * Address autocomplete: Photon (photon.komoot.io) — keyless, CORS-open OSM
- * geocoder, verified working for Phoenix-metro house numbers. "Verified"
- * requires a picked suggestion with a house number; the structured fields
- * (street/city/zip) are still validated when typed by hand, so junk like
- * "mcke" can never submit. If the API is down the step degrades to strict
- * manual entry instead of blocking the lead.
+ * Address: suggestions come from our own /api/address (Google Places when
+ * the server has a key, street-matched OpenStreetMap otherwise). A picked
+ * suggestion with a house number is verified. A typed address is checked
+ * against US Census address records when leaving the step: a match fills in
+ * the official street/city/ZIP; no match asks the customer to double-check
+ * and press Next again to keep it as typed. ZIP must be in Arizona. If the
+ * lookup service is down the step degrades to strict manual entry instead of
+ * blocking the lead.
  *
  * Served from the acp-platform Vercel app because WordPress entity-encodes
  * "&" inside inline scripts (turning "&&" into a SyntaxError). External
@@ -27,8 +29,8 @@
   "use strict";
 
   var VERSION = "2";
-  var PHOTON = "https://photon.komoot.io/api/";
-  var GEO_BIAS = { lat: 33.45, lon: -112.07 }; // central Phoenix
+  var ADDRESS_API = window.ACP_ADDRESS_ENDPOINT || "/api/address";
+  var AZ_ZIP = /^8[56]\d{3}$/; // Arizona ZIPs are 850xx-865xx
   var SERVICE_CITIES = [
     "Phoenix", "Scottsdale", "Mesa", "Chandler", "Gilbert", "Paradise Valley",
     "Cave Creek", "Anthem", "Glendale", "Tempe", "Surprise", "Goodyear",
@@ -260,7 +262,7 @@
       date: "", time: "",
       name: "", phone: "", email: "",
       addr: { search: "", apt: "", street: "", city: "", zip: "" },
-      addressVerified: false, inArea: null,
+      addressVerified: false, inArea: null, addrConfirmed: "",
     };
 
     var STEPS = [
@@ -565,34 +567,20 @@
 
     /* ── step 5: address (mockup layout) ── */
 
-    function photonSearch(q, cb) {
-      var url = PHOTON + "?q=" + encodeURIComponent(q) +
-        "&lat=" + GEO_BIAS.lat + "&lon=" + GEO_BIAS.lon + "&limit=6&lang=en";
+    var addrSession = "";
+    function newSession() {
+      addrSession = window.crypto && crypto.randomUUID ? crypto.randomUUID()
+        : String(Date.now()) + Math.random().toString(36).slice(2);
+    }
+    /** GET /api/address with the given params; cb(err, data). */
+    function addressApi(params, cb) {
+      var qs = Object.keys(params).map(function (k) { return k + "=" + encodeURIComponent(params[k]); }).join("&");
       var ctl = typeof AbortController !== "undefined" ? new AbortController() : null;
-      var t = setTimeout(function () { if (ctl) ctl.abort(); }, 5000);
-      fetch(url, ctl ? { signal: ctl.signal } : {})
+      var t = setTimeout(function () { if (ctl) ctl.abort(); }, 8000);
+      fetch(ADDRESS_API + "?" + qs, ctl ? { signal: ctl.signal } : {})
         .then(function (r) { return r.json(); })
-        .then(function (d) {
-          clearTimeout(t);
-          var seen = {}, out = [];
-          (d.features || []).forEach(function (f) {
-            var p = f.properties || {};
-            if (p.countrycode !== "US") return;
-            if (p.state && p.state !== "Arizona" && p.state !== "AZ") return;
-            var line = [p.housenumber, p.street || p.name].filter(Boolean).join(" ");
-            if (!line) return;
-            var city = p.city || p.district || "";
-            var full = line + ", " + [city, "AZ", p.postcode].filter(Boolean).join(" ");
-            if (seen[full]) return;
-            seen[full] = 1;
-            out.push({
-              line: line, city: city, zip: p.postcode || "", county: p.county || "",
-              hasNumber: !!p.housenumber, display: full,
-            });
-          });
-          cb(null, out);
-        })
-        .catch(function (e) { clearTimeout(t); cb(e); });
+        .then(function (d) { clearTimeout(t); cb(d && d.ok ? null : new Error("lookup"), d || {}); })
+        .catch(function (e) { clearTimeout(t); cb(e, {}); });
     }
 
     function inServiceArea(city, county) {
@@ -652,7 +640,7 @@
       var apt = el("input", "acpw-input");
       fieldLabel(left, "Apt, suite, unit (optional)", apt);
       apt.type = "text";
-      apt.placeholder = "Ste 410";
+      apt.placeholder = "Unit 12";
       apt.value = state.addr.apt;
       apt.oninput = function () { state.addr.apt = apt.value; };
       left.appendChild(apt);
@@ -677,7 +665,7 @@
           b.appendChild(tx);
           banner.appendChild(b);
         } else {
-          banner.appendChild(el("p", "acpw-hint", "Pick your address from the suggestions — or fill in the fields below."));
+          banner.appendChild(el("p", "acpw-hint", "Start typing and pick your address from the list — or fill in the fields below."));
         }
       }
 
@@ -691,14 +679,14 @@
       fieldLabel(right, "Street address", fStreet);
       fStreet.type = "text";
       fStreet.setAttribute("autocomplete", "street-address");
-      fStreet.oninput = function () { state.addr.street = fStreet.value; fromPick = false; setError(""); };
+      fStreet.oninput = function () { state.addr.street = fStreet.value; manualEdit(); };
       right.appendChild(fStreet);
 
       fCity = el("input", "acpw-input");
       fieldLabel(right, "City", fCity);
       fCity.type = "text";
       fCity.setAttribute("autocomplete", "address-level2");
-      fCity.oninput = function () { state.addr.city = fCity.value; fromPick = false; setError(""); };
+      fCity.oninput = function () { state.addr.city = fCity.value; manualEdit(); };
       right.appendChild(fCity);
 
       var two = el("div", "acpw-cols2");
@@ -714,12 +702,19 @@
       fZip.inputMode = "numeric";
       fZip.maxLength = 5;
       fZip.setAttribute("autocomplete", "postal-code");
-      fZip.oninput = function () { state.addr.zip = fZip.value.replace(/\D/g, ""); fZip.value = state.addr.zip; fromPick = false; setError(""); };
+      fZip.oninput = function () { state.addr.zip = fZip.value.replace(/\D/g, ""); fZip.value = state.addr.zip; manualEdit(); };
       zipWrap.appendChild(fZip);
       two.appendChild(stWrap);
       two.appendChild(zipWrap);
       right.appendChild(two);
 
+      function manualEdit() {
+        fromPick = false;
+        if (state.addressVerified) { state.addressVerified = false; state.inArea = null; paintBanner(); }
+        setError("");
+      }
+
+      newSession();
       paintBanner();
       syncFields();
 
@@ -734,31 +729,60 @@
         current = [];
       }
       var fromPick = false;
-      function pick(s) {
-        if (s.hasNumber) {
-          fromPick = true;
-          state.addr.search = s.display;
-          state.addr.street = s.line;
-          state.addr.city = s.city;
-          state.addr.zip = s.zip;
-          state.addressVerified = true;
-          state.inArea = inServiceArea(s.city, s.county);
-          inp.value = s.display;
-          setError("");
-          apt.focus();
-        } else {
-          state.addressVerified = false;
-          inp.value = s.line + ", " + s.city;
-          state.addr.search = inp.value;
-          state.addr.street = s.line;
-          state.addr.city = s.city;
-          state.addr.zip = s.zip;
-          setError("Almost — add your house number to that street.");
-          inp.focus();
-        }
+      function applyPick(a) {
+        fromPick = true;
+        state.addr.street = a.street;
+        state.addr.city = a.city;
+        state.addr.zip = a.zip;
+        state.addr.search = a.street + ", " + a.city + " AZ " + a.zip;
+        inp.value = state.addr.search;
+        state.addressVerified = true;
+        state.inArea = inServiceArea(a.city, a.county || "");
+        setError("");
         closeSugg();
         paintBanner();
         syncFields();
+        apt.focus();
+      }
+      function streetOnly(line, city, zip, county) {
+        // a street without a house number: keep the number the customer already typed
+        var num = (inp.value.match(/^\s*(\d+)/) || [])[1];
+        fromPick = false;
+        state.addressVerified = false;
+        state.addr.street = num && line.indexOf(num) !== 0 ? num + " " + line : line;
+        state.addr.city = city;
+        state.addr.zip = zip;
+        inp.value = state.addr.street + ", " + city;
+        state.addr.search = inp.value;
+        closeSugg();
+        paintBanner();
+        syncFields();
+        if (!num) { setError("Almost — add your house number to that street."); inp.focus(); return; }
+        setError("");
+        var my = seq;
+        addressApi({ verify: 1, street: state.addr.street, city: city, zip: zip }, function (err, d) {
+          if (my !== seq || err || !d.match) return;      // stays as typed; checked again on Next
+          applyPick({ street: d.match.street, city: d.match.city, zip: d.match.zip, county: county });
+        });
+      }
+      function pick(s) {
+        if (s.id) {                                        // Google suggestion: fetch the full address
+          var my = seq;
+          inp.value = s.main + ", " + s.secondary;
+          closeSugg();
+          addressApi({ id: s.id, s: addrSession }, function (err, d) {
+            newSession();                                  // a details call ends the billing session
+            if (my !== seq) return;
+            var a = d.address;
+            if (err) { setError("Couldn’t load that address — try again or fill in the fields."); return; }
+            if (!a) { setError("That address isn’t in Arizona — we serve the Phoenix area."); return; }
+            if (a.hasNumber) applyPick(a);
+            else streetOnly(a.street, a.city, a.zip, a.county);
+          });
+          return;
+        }
+        if (s.hasNumber) applyPick(s);
+        else streetOnly(s.street || s.main, s.city, s.zip, s.county);
       }
       function showSugg(list) {
         current = list;
@@ -772,8 +796,8 @@
           b.id = "acpw-opt-" + idx;
           b.setAttribute("role", "option");
           b.innerHTML = "<span class='pi'>" + ICONS.pin + "</span><span>" +
-            esc(s.hasNumber ? s.line : s.line + " (street)") +
-            "<span class='sub'>" + esc([s.city, "AZ", s.zip].filter(Boolean).join(" ")) + "</span></span>";
+            esc(s.hasNumber ? s.main : s.main + " (street)") +
+            "<span class='sub'>" + esc(s.secondary) + "</span></span>";
           b.onclick = function () { pick(s); };
           sugg.appendChild(b);
         });
@@ -801,10 +825,10 @@
         if (q.length < 4) { closeSugg(); return; }
         timer = setTimeout(function () {
           var my = seq;
-          photonSearch(q, function (err, list) {
+          addressApi({ q: q, s: addrSession }, function (err, d) {
             if (my !== seq) return;             // a newer query superseded this one
             if (err) { closeSugg(); return; }   // degrade silently to manual fields
-            showSugg(list);
+            showSugg(d.items || []);
           });
         }, 300);
       };
@@ -850,7 +874,7 @@
       if (state.notes.trim()) noteBits.push(state.notes.trim());
       var rows = [
         ["Service", svcLabel, 0],
-        ["When", state.date + "\n" + timeLabel, 2],
+        ["When", prettyDate(state.date) + "\n" + timeLabel, 2],
         ["Name", state.name, 3],
         ["Phone", state.phone, 3],
         ["Email", state.email, 3],
@@ -913,28 +937,33 @@
         if (!/\d+\s+\S+/.test(a.street.trim())) return "Enter the street address, including the house number.";
         if (a.city.trim().length < 3) return "Enter the city.";
         if (!/^\d{5}$/.test(a.zip.trim())) return "Enter the 5-digit ZIP code.";
+        if (!AZ_ZIP.test(a.zip.trim())) return "That ZIP code isn’t in Arizona — we serve the Phoenix area.";
       }
       return "";
     }
 
-    /** Leaving the address step unverified: quietly try to verify what was typed. */
+    /**
+     * Leaving the address step with a typed (not picked) address: check it
+     * against US address records. cb(true) = continue, cb(false) = stay.
+     */
     function finishAddress(cb) {
-      if (state.addressVerified) { cb(); return; }
-      photonSearch(state.addr.street + ", " + state.addr.city + " AZ " + state.addr.zip, function (err, list) {
-        if (!err && list) {
-          var typedNum = (state.addr.street.match(/\d+/) || [""])[0];
-          for (var i = 0; i < list.length; i++) {
-            if (list[i].hasNumber && typedNum && list[i].line.indexOf(typedNum) !== -1) {
-              state.addr.street = list[i].line;
-              state.addr.city = list[i].city || state.addr.city;
-              state.addr.zip = list[i].zip || state.addr.zip;
-              state.addressVerified = true;
-              state.inArea = inServiceArea(list[i].city, list[i].county);
-              break;
-            }
-          }
+      if (state.addressVerified) { cb(true); return; }
+      var typed = composedAddress();
+      if (state.addrConfirmed === typed) { cb(true); return; }   // second Next: keep it as typed
+      addressApi({ verify: 1, street: state.addr.street, city: state.addr.city, zip: state.addr.zip }, function (err, d) {
+        if (err) { cb(true); return; }                           // lookup down: never block a real lead
+        if (d.match) {
+          state.addr.street = d.match.street;
+          state.addr.city = d.match.city;
+          state.addr.zip = d.match.zip;
+          state.addressVerified = true;
+          state.inArea = inServiceArea(d.match.city, "");
+          cb(true);
+          return;
         }
-        cb(); // structured fields already validated — proceed either way
+        state.addrConfirmed = typed;
+        setError("We couldn’t find that address in US address records. Check the house number and street — or press Next again to use it exactly as typed.");
+        cb(false);
       });
     }
 
@@ -977,10 +1006,18 @@
 
     var sending = false;
 
+    /** "2026-10-15" -> "Thursday, October 15" */
+    function prettyDate(ymd) {
+      var p = String(ymd || "").split("-");
+      if (p.length !== 3) return ymd || "";
+      return new Date(Date.UTC(+p[0], +p[1] - 1, +p[2]))
+        .toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: "UTC" });
+    }
+
     function whenLabel() {
       var t = "";
       slots.forEach(function (sl) { if (sl.value === state.time) t = sl.label; });
-      return state.date ? state.date + (t ? " \u00b7 " + t : "") : "";
+      return state.date ? prettyDate(state.date) + (t ? " \u00b7 " + t : "") : "";
     }
 
     function submitViaApi() {
@@ -1159,11 +1196,13 @@
       if (state.step === 4 && !state.addressVerified) {
         nextBtn.disabled = true;
         backBtn.disabled = true;
-        finishAddress(function () {
+        nextBtn.textContent = "Checking address…";
+        finishAddress(function (ok) {
           nextBtn.disabled = false;
           backBtn.disabled = false;
           if (state.step !== 4) return; // user navigated away while we looked it up
-          go(5);
+          if (ok) { go(5); return; }
+          nextBtn.innerHTML = "Next: " + esc(STEPS[5].label) + " &nbsp;&#8250;";
         });
         return;
       }

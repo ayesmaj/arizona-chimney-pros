@@ -612,6 +612,16 @@ def contact_page(html):
     html = html.replace('<div class="acp-bookform-head">', summary + '\n<div class="acp-bookform-head">', 1)
     # the no-JS fallback form's submit button
     html = re.sub(r'(<button[^>]*class="[^"]*wp-block-button__link[^"]*"[^>]*type="submit"[^>]*>)[^<]*(</button>)', r'\1Request My $99 Inspection\2', html, count=1)
+    # wizard cache key, and the no-JS backup form gets the wizard's required fields (the server enforces them too)
+    html = re.sub(r'acp-wizard\.js\?v=\d+', 'acp-wizard.js?v=6', html)
+    def harden(m):
+        tag, name = m.group(0), m.group(1)
+        if not re.search(r'\srequired', tag):
+            tag = tag.replace(f"name='g315-{name}'", f"name='g315-{name}' required aria-required='true'", 1)
+        if name == 'preferreddate':
+            tag = tag.replace("type='text'", "type='date'", 1)
+        return tag
+    html = re.sub(r"<input\s+type='(?:text|tel|email|date)'\s+name='g315-(preferreddate|fullname|phone|email|serviceaddress)'[^>]*>", harden, html)
     return html
 
 
