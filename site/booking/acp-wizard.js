@@ -1073,6 +1073,13 @@
       }).then(function (r) {
         return r.json()["catch"](function () { return { ok: false }; }).then(function (d) {
           if (r.ok && d.ok) {
+            try { // report the accepted lead to SEO Office OS (page, device, source); never blocks the booking
+              if (window.seoTrack) window.seoTrack("lead", { form: "booking-wizard", fields: {
+                service: payload.service, issues: (payload.issues || []).join(", "), notes: payload.notes,
+                date: payload.date, time: payload.time, name: payload.name, phone: payload.phone, email: payload.email,
+                street: payload.address.street, city: payload.address.city, zip: payload.address.zip
+              } });
+            } catch (e) { /* analytics must never break the booking */ }
             if (!root.parentNode) return;
             var card = successCard(whenLabel());
             root.parentNode.replaceChild(card, root);

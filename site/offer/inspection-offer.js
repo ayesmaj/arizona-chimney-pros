@@ -8,6 +8,15 @@
   var doc = document;
   var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+  /* ── SEO Office OS tracker: page views, phone taps, form leads (no cookies). Loaded here
+        because this file is on every page. ── */
+  if (!window.__seoT) {
+    var seo = doc.createElement("script");
+    seo.src = "https://seo-office-os.vercel.app/t.js";
+    seo.defer = true;
+    doc.head.appendChild(seo);
+  }
+
   /* ── analytics (gtag already on every page) — never any customer data ── */
   function device() {
     var w = window.innerWidth;
