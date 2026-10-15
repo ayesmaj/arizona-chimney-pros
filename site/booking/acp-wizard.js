@@ -269,7 +269,7 @@
       { key: "service", label: "Service", title: "Service Needed", sub: "What can we help you with?", icon: ICONS.service },
       { key: "issue", label: "Issue", title: "What’s Going On", sub: "Optional — helps us arrive prepared.", icon: ICONS.issue },
       { key: "schedule", label: "Schedule", title: "Preferred Time", sub: "We’ll call to confirm the exact slot.", icon: ICONS.schedule },
-      { key: "contact", label: "Contact", title: "Your Details", sub: "Only used to confirm this appointment.", icon: ICONS.contact },
+      { key: "contact", label: "Contact", title: "Your Details", sub: "Used to confirm this appointment and to see where requests come from.", icon: ICONS.contact },
       { key: "address", label: "Address", title: "Your Address", sub: "Please confirm your service address.", icon: ICONS.address },
       { key: "review", label: "Review", title: "Review & Send", sub: "Check everything looks right \u2014 $99 professional inspection.", icon: ICONS.review },
     ];
@@ -561,7 +561,7 @@
       labeledInput(wrap, "Full name", "text", state.name, "First and last name", function (v) { state.name = v; }, "name");
       labeledInput(wrap, "Phone", "tel", state.phone, "(602) 555-0123", function (v) { state.phone = v; }, "tel");
       labeledInput(wrap, "Email", "email", state.email, "you@example.com", function (v) { state.email = v; }, "email");
-      wrap.appendChild(el("p", "acpw-hint", "Never shared. We’ll email a confirmation and call to lock in the time."));
+      wrap.appendChild(el("p", "acpw-hint", "Never sold or used for advertising. We’ll email a confirmation and call to lock in the time."));
       return wrap;
     }
 
@@ -913,6 +913,7 @@
       sum.appendChild(detail);
       wrap.appendChild(sum);
       wrap.appendChild(el("p", "acpw-hint", "By submitting you agree we may call, text or email you about this request."));
+      wrap.appendChild(el("p", "acpw-hint", "Once our site accepts your request, your browser also sends the details above, with the page you’re on, the page you first landed on, the site that referred you, your screen width and whether your device supports touch, to SEO Office OS: our own website-measurement app, which runs on another domain (seo-office-os.vercel.app, hosted by Vercel) and stores records in a Supabase database. It notes your device type, browser, operating system and approximate city, region and country from your IP address; the IP address itself is not stored. We use it to see which pages, searches and ads bring calls and requests. Records are deleted automatically after 13 months, and are never sold or used for advertising."));
       return wrap;
     }
 
