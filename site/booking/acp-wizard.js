@@ -125,6 +125,7 @@
 ".acpw-ta{resize:vertical;min-height:80px;font-family:inherit}" +
 ".acpw-err{color:var(--err);font-size:12.5px;margin-top:8px}" +
 ".acpw-hint{color:var(--faint);font-size:12px;margin-top:6px;line-height:1.5}" +
+".acpw-hint a{color:inherit;text-decoration:underline}" +
 ".acpw-cal{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 12px 10px;margin-bottom:4px;max-width:380px}" +
 ".acpw-cal-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}" +
 ".acpw-cal-title{font-weight:700;font-size:14px}" +
@@ -561,7 +562,14 @@
       labeledInput(wrap, "Full name", "text", state.name, "First and last name", function (v) { state.name = v; }, "name");
       labeledInput(wrap, "Phone", "tel", state.phone, "(602) 555-0123", function (v) { state.phone = v; }, "tel");
       labeledInput(wrap, "Email", "email", state.email, "you@example.com", function (v) { state.email = v; }, "email");
-      wrap.appendChild(el("p", "acpw-hint", "Never sold or used for advertising. We’ll email a confirmation and call to lock in the time."));
+      var hint = el("p", "acpw-hint", "We don’t sell your request details. We’ll email a confirmation and call to lock in the time. On every page, this site measures visits and phone taps: see our ");
+      var policy = el("a", null, "Privacy Policy");
+      policy.href = "/privacy-policy/";
+      policy.target = "_blank";   // a new tab, so the booking in progress isn't lost
+      policy.rel = "noopener";
+      hint.appendChild(policy);
+      hint.appendChild(document.createTextNode("."));
+      wrap.appendChild(hint);
       return wrap;
     }
 
@@ -913,7 +921,7 @@
       sum.appendChild(detail);
       wrap.appendChild(sum);
       wrap.appendChild(el("p", "acpw-hint", "By submitting you agree we may call, text or email you about this request."));
-      wrap.appendChild(el("p", "acpw-hint", "Once our site accepts your request, your browser also sends the details above, with the page you’re on, the page you first landed on, the site that referred you, your screen width and whether your device supports touch, to SEO Office OS: our own website-measurement app, which runs on another domain (seo-office-os.vercel.app, hosted by Vercel) and stores records in a Supabase database. It notes your device type, browser, operating system and approximate city, region and country from your IP address; the IP address itself is not stored. We use it to see which pages, searches and ads bring calls and requests. Records are deleted automatically after 13 months, and are never sold or used for advertising."));
+      wrap.appendChild(el("p", "acpw-hint", "Once our site accepts your request, your browser also sends the details above, with the page you’re on and its title, the page you first landed on, the site that referred you, your screen width and whether your device supports touch, to SEO Office OS: our own website-measurement app, which runs on another domain (seo-office-os.vercel.app, hosted by Vercel) and stores records in a Supabase database. It notes your device type, browser, operating system and approximate city, region and country from your IP address; the IP address itself is not stored. We use it to see which pages, searches and ads bring calls and requests, and where each request came from. SEO Office OS keeps these records until we delete them (nothing is deleted automatically); they are never sold, used to send you marketing or shared with advertising networks."));
       return wrap;
     }
 
