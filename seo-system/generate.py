@@ -436,7 +436,9 @@ def inject_local_sections(content: dict, row: dict, brands: dict,
     Runs after Claude returns but before CSV write."""
     content["brands_serviced_section"] = render_brands_section(brands, row)
     content["service_area_section"]    = render_service_area_section(row, all_rows)
-    content = inject_testimonials_fields(content, testimonials, row, rng)
+    # testimonials.json holds unverified [SAMPLE] placeholders (FTC 16 CFR 465): inject nothing
+    # until it contains only real, permissioned reviews. Empty bank -> template skips the block.
+    content = inject_testimonials_fields(content, [], row, rng)
     return content
 
 
@@ -643,12 +645,26 @@ def load_prompt(page_type: str) -> str:
     with open(path, "r", encoding="utf-8") as f:
         return f.read()
 
+# Owner decision 2026-10-18: no business claim goes on the site until the proof is on file.
+# Overrides the prompt templates, which still ask for "ROC-licensed and insured", certifications,
+# review signals and years of service in the trust section.
+VERIFIED_CLAIMS_RULE = """
+
+HARD RULE (overrides every instruction above): do not state or imply that Arizona Chimney Pros or its
+technicians are licensed, insured, bonded, certified, background-checked, CSIA/NFI-affiliated or
+credentialed; do not mention a ROC number, years in business or of experience ("for years",
+"long enough to know", "since 20XX"), job counts, star ratings, review counts or reputation. Do not
+write "Are you licensed/insured?" FAQs. Build the trust section from the $99 inspection with written
+pricing, diagnosis before any work, the written warranty and local knowledge of the city instead.
+General safety advice that names a third party (e.g. "call a licensed gas technician") is fine."""
+
+
 # Fill prompt template with row data
 def build_prompt(template: str, row: dict) -> str:
     result = template
     for key, value in row.items():
         result = result.replace(f"{{{{{key}}}}}", value or "")
-    return result
+    return result + VERIFIED_CLAIMS_RULE
 
 # Call Claude API and parse JSON response
 def generate_content(client: anthropic.Anthropic, prompt: str, row_id: str) -> dict:

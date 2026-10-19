@@ -327,13 +327,19 @@ def sweep_text(html):
 
 
 LEFT = re.compile(r'free (?:estimate|inspection|consultation|quote|on-site|roof)|complimentary (?:estimate|inspection)|no-cost inspection|book your free|get free', re.I)
+# Owner decision 2026-10-18: no business claim without proof on file (ROC license number, real review count).
+# Anything matching here is reported as a leftover so it can't creep back in unnoticed.
+UNVERIFIED = re.compile(r"(?:we(?:'|&#8217;|’)re|we are|arizona chimney pros is|our (?:technicians|techs|team) (?:are|hold))[^.<]{0,40}(?:licensed|insured|bonded|certified)|"
+                        r'Licensed &amp; Insured|(?:CSIA|NFI)-(?:certified|trained|credentialed)|certified (?:technician|sweep|tech)s?\b|'
+                        r'background-checked|since 2013|years? (?:serving|experience)|most-reviewed|\b4\.9\b|1,200\+? reviews|'
+                        r'\d[\d,]*\+\s*(?:inspections|projects)|(?:avg|average) rating|5-star rated', re.I)
 
 
 def leftovers(html):
     out = []
     for i, seg in enumerate(PROTECT.split(html)):
         if i % 2: continue
-        for m in LEFT.finditer(seg):
+        for m in list(LEFT.finditer(seg)) + list(UNVERIFIED.finditer(seg)):
             out.append(re.sub(r'\s+', ' ', seg[max(0, m.start() - 60):m.end() + 40]))
     return out
 
@@ -373,7 +379,7 @@ def fix_jsonld(html, stype, page_kind):
                 for e in ents:                       # answers follow the config on every run
                     if e.get('name') in answers:
                         e['acceptedAnswer'] = {'@type': 'Answer', 'text': answers[e['name']]}
-                if page_kind == 'service':
+                if page_kind == 'service' and '<!-- acp-offer:svc-faq -->' in html:   # markup only for questions shown on the page
                     names = {e.get('name') for e in ents}
                     for i in CFG['serviceFaq']:
                         q, a = CFG['faq'][i]
@@ -461,6 +467,10 @@ def about_page(html):
     paras = [p.strip() for p in re.findall(r'<p[^>]*>(.*?)</p>', st, re.S)]
     stats = re.findall(r'<div style="font-size:2\.2rem[^"]*">(.*?)</div>\s*<div style="font-size:0\.875rem[^"]*">(.*?)</div>', st, re.S) \
         or re.findall(r'<b>(.*?)</b><span>(.*?)</span>', st, re.S)
+    # owner decision 2026-10-18: no unverified stat tiles (inspection counts, rating, years, licensed) until proof is on file
+    stats = [(n, l) for n, l in stats if not UNVERIFIED.search(n + ' ' + l)]
+    stats_html = ('\n  <div class="ao-wrap"><div class="ao-about-stats acp-offer-anim">'
+                  + ''.join(f'<div><b>{n.strip()}</b><span>{l.strip()}</span></div>' for n, l in stats) + '</div></div>') if stats else ''
     new_story = f"""<section class="ao-about-story" aria-labelledby="about-story-h2">
   <div class="ao-wrap ao-about-story__grid">
     <figure class="ao-about-story__media acp-offer-anim">{_img('about-story', [700, 1100], 1100, 1375, '(max-width: 900px) calc(100vw - 32px), 520px', alt='Arizona Chimney Pros technician servicing a gas fireplace burner in a Phoenix-area home', extra='loading="lazy"')}</figure>
@@ -468,8 +478,7 @@ def about_page(html):
       <h2 id="about-story-h2">{h2}</h2>
       {''.join(f'<p>{p}</p>' for p in paras)}
     </div>
-  </div>
-  <div class="ao-wrap"><div class="ao-about-stats acp-offer-anim">{''.join(f'<div><b>{n.strip()}</b><span>{l.strip()}</span></div>' for n, l in stats)}</div></div>
+  </div>{stats_html}
 </section>"""
     html = html[:hero.start()] + new_hero + html[hero.end():story.start()] + new_story + html[story.end():]
     # the truck wrap photo carries the retired phone number — drop that section until a current photo exists
@@ -494,9 +503,10 @@ def page_hero_ctas(html, stype):
 
 def home_hero(html):
     html = re.sub(r'(<span class="label">)[^<]*(</span>\s*<h1 id="hero-heading")', r'\1Arizona Fireplace Specialists\2', html, count=1)
-    html = re.sub(r'(<h1 id="hero-heading" class="hero__title">).*?(</h1>)', r'\1Phoenix Chimney &amp; Fireplace Pros: Know Exactly What <span class="text-orange">Your Fireplace Needs.</span>\2', html, count=1, flags=re.S)
+    # short H1 (3 lines max at 375px, keeps Phoenix/Chimney/Fireplace); the offer line leads the supporting text
+    html = re.sub(r'(<h1 id="hero-heading" class="hero__title">).*?(</h1>)', r'\1Phoenix Chimney &amp; <span class="text-orange">Fireplace Pros</span>\2', html, count=1, flags=re.S)
     html = re.sub(r'(<p class="hero__subtitle">).*?(</p>)',
-                  r'\1Book a professional on-site fireplace inspection for $99. Get clear findings, written options, and expert guidance for repair, installation, or a complete fireplace transformation. Clear answers before any work begins.\2', html, count=1, flags=re.S)
+                  r'\1<strong>Know exactly what your fireplace needs.</strong> Book a professional on-site fireplace inspection for $99. Get clear findings, written options, and expert guidance for repair, installation, or a complete fireplace transformation. Clear answers before any work begins.\2', html, count=1, flags=re.S)
     ctas = (f'<div class="hero__ctas"><a class="btn btn--primary btn--lg" href="{BOOK}" data-offer-event="inspection_offer_click" data-offer-placement="hero">{H(G["primaryCta"])}</a>'
             f'<a class="btn btn--ghost btn--lg" href="{TEL}" data-offer-event="inspection_phone_click" data-offer-placement="hero">Call Now</a></div>'
             + wrap('hero-benefits', '<ul class="ao-hero-benefits"><li>Professional On-Site Evaluation</li><li>Clear Findings</li><li>Written Pricing</li><li>No Obligation</li></ul>'))
