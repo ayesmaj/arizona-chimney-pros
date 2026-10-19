@@ -1092,8 +1092,23 @@
       "statusCode": 301
     },
     {
-      "source": "/llms.txt",
-      "destination": "/llms-txt/",
+      "source": "/llms-txt",
+      "destination": "/llms.txt",
+      "statusCode": 301
+    },
+    {
+      "source": "/llms-txt/",
+      "destination": "/llms.txt",
+      "statusCode": 301
+    },
+    {
+      "source": "/fireplace-repair-phoenix",
+      "destination": "/services/gas-fireplace-repair-phoenix/",
+      "statusCode": 301
+    },
+    {
+      "source": "/fireplace-repair-phoenix/",
+      "destination": "/services/gas-fireplace-repair-phoenix/",
       "statusCode": 301
     },
     {

@@ -494,7 +494,7 @@ def page_hero_ctas(html, stype):
 
 def home_hero(html):
     html = re.sub(r'(<span class="label">)[^<]*(</span>\s*<h1 id="hero-heading")', r'\1Arizona Fireplace Specialists\2', html, count=1)
-    html = re.sub(r'(<h1 id="hero-heading" class="hero__title">).*?(</h1>)', r'\1Know Exactly What <span class="text-orange">Your Fireplace Needs.</span>\2', html, count=1, flags=re.S)
+    html = re.sub(r'(<h1 id="hero-heading" class="hero__title">).*?(</h1>)', r'\1Phoenix Chimney &amp; Fireplace Pros: Know Exactly What <span class="text-orange">Your Fireplace Needs.</span>\2', html, count=1, flags=re.S)
     html = re.sub(r'(<p class="hero__subtitle">).*?(</p>)',
                   r'\1Book a professional on-site fireplace inspection for $99. Get clear findings, written options, and expert guidance for repair, installation, or a complete fireplace transformation. Clear answers before any work begins.\2', html, count=1, flags=re.S)
     ctas = (f'<div class="hero__ctas"><a class="btn btn--primary btn--lg" href="{BOOK}" data-offer-event="inspection_offer_click" data-offer-placement="hero">{H(G["primaryCta"])}</a>'
@@ -529,7 +529,9 @@ def home_hero(html):
 
 def service_faq(html):
     html = strip('svc-faq', html)
-    return re.sub(r'(<div class="faq-list">.*?)(</div>\s*</div>\s*</div>\s*</section>)',
+    # end of the faq-list itself; some pages close it with two wrappers, not three (the old
+    # three-only pattern dropped these items into the next section on 12 service pages)
+    return re.sub(r'(<div class="faq-list">.*?)(</div>\s*(?:</div>\s*)?</div>\s*</section>)',
                   lambda m: m.group(1) + wrap('svc-faq', faq_items(CFG['serviceFaq'])) + m.group(2), html, count=1, flags=re.S)
 
 
@@ -555,6 +557,8 @@ def footer(html):
         re.sub(r'(<footer class="acp-footer-clean"[^>]*>\s*<div class="inner">)', lambda m: m.group(1) + footer_block(), html, count=1)
     if f'href="{LEARN}">$99 Inspection</a>' not in html:
         html = html.replace('<li><a href="/about/">About Us</a></li>', f'<li><a href="{LEARN}">$99 Inspection</a></li> <li><a href="/about/">About Us</a></li>', 1)
+    if 'href="/blog/">Blog</a>' not in html:   # hubs need a crawl path from every page
+        html = html.replace('<li><a href="/about/">About Us</a></li>', '<li><a href="/about/">About Us</a></li> <li><a href="/blog/">Blog</a></li> <li><a href="/guides/">Cost &amp; Repair Guides</a></li>', 1)
     return html
 
 
@@ -564,16 +568,29 @@ def dedupe_brand(title):
     return core if 'Arizona Chimney Pros' in core else title
 
 
+def short_title(title):
+    """Over 60 chars: drop the trailing brand (Google shows the site name separately)."""
+    if len(re.sub(r'&[a-z#0-9]+;', '_', title)) <= 60:
+        return title
+    return re.sub(r'\s*[-|–]\s*Arizona Chimney Pros\s*$', '', title)
+
+
+HOME_TITLE = 'Phoenix Chimney &amp; Fireplace Repair | Arizona Chimney Pros'
+HOME_DESC = ('Chimney and fireplace repair, cleaning, inspection and remodeling in Phoenix and the Valley. '
+             'Book a $99 inspection with written pricing: (602) 557-5071.')
+
+
 def metadata(html, rel, stype, page_kind):
     def set_tag(h, pat, new):
         return re.sub(pat, new, h, count=1) if re.search(pat, h) else h
-    html = re.sub(r'<title>([^<]*)</title>', lambda m: '<title>' + dedupe_brand(m.group(1).strip()) + '</title>', html, count=1)
-    html = re.sub(r'(<meta property="og:title" content=")([^"]*)(")', lambda m: m.group(1) + dedupe_brand(m.group(2).strip()) + m.group(3), html, count=1)
+    html = re.sub(r'<title>([^<]*)</title>', lambda m: '<title>' + short_title(dedupe_brand(m.group(1).strip())) + '</title>', html, count=1)
+    html = re.sub(r'(<meta property="og:title" content=")([^"]*)(")', lambda m: m.group(1) + short_title(dedupe_brand(m.group(2).strip())) + m.group(3), html, count=1)
     if rel == 'index.html':
-        html = set_tag(html, r'<title>[^<]*</title>', '<title>Arizona Fireplace Services | $99 Expert Inspection</title>')
-        desc = 'Book a $99 expert fireplace inspection with Arizona Chimney Pros. Get clear findings and written pricing for repair, installation, or remodeling before any work begins.'
-        html = set_tag(html, r'<meta property="og:title" content="[^"]*"', '<meta property="og:title" content="Arizona Fireplace Services | $99 Expert Inspection"')
+        html = set_tag(html, r'<title>[^<]*</title>', f'<title>{HOME_TITLE}</title>')
+        desc = HOME_DESC
+        html = set_tag(html, r'<meta property="og:title" content="[^"]*"', f'<meta property="og:title" content="{HOME_TITLE}"')
         html = set_tag(html, r'<meta property="og:description" content="[^"]*"', f'<meta property="og:description" content="{desc}"')
+        html = set_tag(html, r'<meta name="description" content="[^"]*"', f'<meta name="description" content="{desc}"')
         if '<meta name="description"' not in html:
             html = html.replace('<title>', f'<meta name="description" content="{desc}">\n<title>', 1)
     elif rel == 'contact/index.html':
@@ -630,7 +647,7 @@ def inspection_page(contact_html):
     html = html.replace(f'{ORIGIN}/contact/', f'{ORIGIN}{LEARN}')
     html = html.replace('page-id-315', 'page-id-315 acp-inspection-page')
     html = re.sub(r'<title>[^<]*</title>', '<title>$99 Fireplace Inspection | Arizona Chimney Pros</title>', html, count=1)
-    desc = 'Book a professional $99 fireplace inspection with Arizona Chimney Pros. Get clear findings and written options for repair, installation, or remodeling before any work begins.'
+    desc = 'Book a professional $99 fireplace inspection with Arizona Chimney Pros. Clear findings and written options for repair, installation, or remodeling.'
     html = re.sub(r'<meta name="description" content="[^"]*"', f'<meta name="description" content="{desc}"', html, count=1)
     html = re.sub(r'<meta property="og:title" content="[^"]*"', '<meta property="og:title" content="$99 Fireplace Inspection | Arizona Chimney Pros"', html, count=1)
     html = re.sub(r'<meta property="og:description" content="[^"]*"', f'<meta property="og:description" content="{desc}"', html, count=1)
@@ -650,7 +667,7 @@ def inspection_page(contact_html):
         if isinstance(d, dict) and '@graph' in d and not any(isinstance(n, dict) and n.get('@type') == 'FAQPage' for n in nodes):
             d['@graph'].append({'@type': 'FAQPage', '@id': f'{ORIGIN}{LEARN}#faq',
                                 'mainEntity': [{'@type': 'Question', 'name': q, 'acceptedAnswer': {'@type': 'Answer', 'text': a}} for q, a in CFG['faq']]})
-            d['@graph'].append({'@type': 'Service', 'name': G['name'], 'serviceType': 'Fireplace inspection', 'provider': {'@id': f'{ORIGIN}/#organization'},
+            d['@graph'].append({'@type': 'Service', 'name': G['name'], 'serviceType': 'Fireplace inspection', 'provider': {'@id': f'{ORIGIN}/#business'},
                                 'areaServed': 'Phoenix metro area, Arizona', 'url': f'{ORIGIN}{LEARN}',
                                 'offers': {'@type': 'Offer', 'name': G['name'], 'price': str(CFG['price']), 'priceCurrency': CFG['currency'], 'url': ORIGIN + LEARN,
                                            'description': 'Professional on-site fireplace inspection with clear findings and written pricing for any recommended work.'}})
