@@ -560,7 +560,7 @@
     function renderContact() {
       var wrap = el("div", "acpw-step");
       labeledInput(wrap, "Full name", "text", state.name, "First and last name", function (v) { state.name = v; }, "name");
-      labeledInput(wrap, "Phone", "tel", state.phone, "(602) 555-0123", function (v) { state.phone = v; }, "tel");
+      labeledInput(wrap, "Phone", "tel", state.phone, "Your phone number", function (v) { state.phone = v; }, "tel");
       labeledInput(wrap, "Email", "email", state.email, "you@example.com", function (v) { state.email = v; }, "email");
       var hint = el("p", "acpw-hint", "We don’t sell your request details. We’ll email a confirmation and call to lock in the time. On every page, this site measures visits and phone taps: see our ");
       var policy = el("a", null, "Privacy Policy");
