@@ -32,7 +32,7 @@ BUSINESS = {
     "name":        "Arizona Chimney Pros",
     "url":         "https://arizonachimneypros.com",
     "logo":        "https://arizonachimneypros.com/wp-content/uploads/logo.png",
-    "telephone":   "+1-602-536-8034",            # Arizona Chimney Pros main line
+    "telephone":   "+1-602-557-5071",            # Arizona Chimney Pros main line
     "email":       "info@arizonachimneypros.com",
     "priceRange":  "$$",
     "image":       "https://arizonachimneypros.com/wp-content/uploads/truck.jpg",
